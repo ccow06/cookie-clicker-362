@@ -11,7 +11,10 @@
 #include "hardware/adc.h"
 #include "hardware/pwm.h"
 #include "hardware/irq.h"
+#include "hardware/sync.h"
 #include "bignumber.h"
+#include "eeprom.h"
+#include "game_save.h"
 
 #define COOKIE_BUTTON_GPIO 14
 #define BUTTON_INTERRUPT_TYPE GPIO_IRQ_EDGE_FALL
@@ -271,9 +274,6 @@ void init_spi_program() {
 
 }
 
-void init_i2c_program() {
-
-}
 
 // updates cookieQ and adds to total cookie count, then resets cookieQ
 void isr_cookie_update() {
@@ -377,6 +377,20 @@ void print_display() {
     printf("Num: %d %d %d %d\n", num[0], num[1], num[2], num[3]);
 }
 
+void capture_game_state(GameState* state) {
+    uint32_t irq_state = save_and_disable_interrupts();
+    state->cookie_mantissa = cookies.mantissa;
+    state->cookie_exponent = cookies.exponent;
+
+    for (int i = 0; i < NUM_BUILDINGS; i++) {
+        state->cookie_gens[i] = num[i];
+        state->upgrades[i] = numUpg[i];
+    }
+
+    state->click_upgrade = numClickUpg;
+    restore_interrupts(irq_state);
+}
+
 int main () {
     // gotta
     stdio_init_all();
@@ -389,6 +403,26 @@ int main () {
     init_arrays();
         // init SPI
         // init I2C
+    eeprom_init();
+    GameState loaded_state = {0};
+
+    if (load_game(&loaded_state) == 0) {
+        printf("Saved game found!\n");
+        cookies.mantissa = loaded_state.cookie_mantissa;
+        cookies.exponent = loaded_state.cookie_exponent;
+        for (int i = 0; i < NUM_BUILDINGS; i++) {
+            num[i] = loaded_state.cookie_gens[i];
+            numUpg[i] = loaded_state.upgrades[i];
+        }
+        if (loaded_state.click_upgrade < NUM_CLICK_UPG) {
+            numClickUpg = loaded_state.click_upgrade;
+        }
+    }
+    else {
+        printf("No valid save found. Starting new game.\n");
+    }
+
+    updateCPS();
         // init interrupts
     init_timer_irq();
     init_buttonirq();
@@ -396,8 +430,8 @@ int main () {
         // init ADC
     init_adc_program();
     
-    updateCPS();
-    
+    uint64_t last_save_time = time_us_64();
+
     // main loop
         // update cookies (maybe put on interrupt?)
             // separate func for click?
@@ -409,6 +443,19 @@ int main () {
         print_display();
         // printf("%d\n", sizeof(BigNumber));
         // cookies++;
+
+        if(time_us_64() - last_save_time >= 30000000ULL) {
+            GameState current_state;
+            capture_game_state(&current_state);
+            if (save_game(&current_state) == 0) {
+                printf("Game autosaved successfully!\n");
+            }
+            else {
+                printf("ERROR: Game autosave failed!\n");
+            }
+            last_save_time = time_us_64();
+        }
+
         sleep_ms(2000);
     }
 }
