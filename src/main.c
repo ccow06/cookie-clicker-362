@@ -15,6 +15,8 @@
 #include "bignumber.h"
 #include "eeprom.h"
 #include "game_save.h"
+#include "TFT_display.h"
+#include "TFT_font.h"
 
 #define COOKIE_BUTTON_GPIO 14
 #define BUTTON_INTERRUPT_TYPE GPIO_IRQ_EDGE_FALL
@@ -52,6 +54,18 @@
 // for testing
 #define START_Q 0
 
+void print_display();
+
+const int Backlight_CTRL = 6;
+const int RESET_gpio = 5;
+const int DCRS_gpio = 4;
+
+const int SPI_DISP_SCK = 2;
+const int SPI_DISP_CSn = 17;
+const int SPI_DISP_TX = 3;
+const int SPI_DISP_RX = 16;
+
+int selector_line_num = 4;
 
 // bro I gotta make them BIG NUMBERS
 BigNumber cookies = {0,1}; // total num of cookies in "bank" idk **
@@ -391,6 +405,10 @@ void print_display() {
     printf("Selection: %s\n", building_names[indY]);
     
     printf("Num: %d %d %d %d\n", num[0], num[1], num[2], num[3]);
+
+    // display_write_line("Clicker", 1);
+    // display_write_line("Clicker", 1);
+    // display_write_line("Clicker", 1);
 }
 
 void capture_game_state(GameState* state) {
@@ -423,6 +441,7 @@ int main () {
     // a bunch of inits down here
     init_arrays();
         // init SPI
+    display_init();
         // init I2C
     eeprom_init();
     init_reset_button();
@@ -452,6 +471,13 @@ int main () {
         // init ADC
     init_adc_program();
     
+    display_write_line("Clicker", 4);
+    display_write_line("Grandma", 3);
+    display_write_line("Farm", 2);
+    display_write_line("Mine", 1);
+    line_set_selector(selector_line_num, true);
+    display_set_backlight(true);
+
     uint64_t last_save_time = time_us_64();
     uint64_t reset_press_start = 0;
     bool reset_triggered = false;
@@ -506,6 +532,10 @@ int main () {
         else {
             reset_press_start = 0;
             reset_triggered = false;
+        }
+        for (int i = 0; i < NUM_BUILDINGS; i++)
+        {
+            line_set_selector(NUM_BUILDINGS - i, (i == indY));
         }
 
         sleep_ms(50);
