@@ -21,6 +21,7 @@
 #define XAXIS_ADC_GPIO 40
 #define YAXIS_ADC_GPIO 41
 #define JOYSTICK_SEL_GPIO 42
+#define RESET_GPIO 21
 
 #define NUM_BUILDINGS 4
 // update_hz: how many times (per second) cookies should run updates
@@ -406,6 +407,11 @@ void capture_game_state(GameState* state) {
     restore_interrupts(irq_state);
 }
 
+void init_reset_button() {
+    gpio_init(RESET_GPIO);
+    gpio_set_dir(RESET_GPIO, GPIO_IN);
+}
+
 int main () {
     // gotta
     stdio_init_all();
@@ -419,6 +425,7 @@ int main () {
         // init SPI
         // init I2C
     eeprom_init();
+    init_reset_button();
     GameState loaded_state = {0};
 
     if (load_game(&loaded_state) == 0) {
@@ -446,17 +453,20 @@ int main () {
     init_adc_program();
     
     uint64_t last_save_time = time_us_64();
+    uint64_t reset_press_start = 0;
+    bool reset_triggered = false;
+    uint64_t last_display_time = time_us_64();
 
     // main loop
         // update cookies (maybe put on interrupt?)
             // separate func for click?
         // update display
-    for (;;)
-    {
-        // cookies = (BigNumber){20,8};
-        print_display();
-        // printf("%d\n", sizeof(BigNumber));
-        // cookies++;
+    for (;;) {
+        if (time_us_64() - last_display_time >= 2000000ULL) {
+            updateCPS();
+            print_display();
+            last_display_time = time_us_64();
+        }
 
         if(time_us_64() - last_save_time >= 30000000ULL) {
             GameState current_state;
@@ -470,6 +480,34 @@ int main () {
             last_save_time = time_us_64();
         }
 
-        sleep_ms(2000);
+        if (gpio_get(RESET_GPIO)) {
+            if (reset_press_start == 0) {
+                reset_press_start = time_us_64();
+            }
+            else if (!reset_triggered &&
+                    time_us_64() - reset_press_start >= 3000000ULL) {
+                reset_triggered = true;
+                if(eeprom_write_byte(0x0100, 0x00) == 0) {
+                    uint32_t irq_state = save_and_disable_interrupts();
+                    init_arrays();
+                    cookies = (BigNumber){0, 1};
+                    cookieQ = (BigNumber){0, 1};
+                    totalCPS = (BigNumber){0, 0};
+                    numClickUpg = 0;
+                    restore_interrupts(irq_state);
+                    last_save_time = time_us_64();
+                    printf("Game reset successfully!\n");
+                }
+                else {
+                    printf("ERROR: EEPROM reset failed!\n");
+                }
+            }
+        }
+        else {
+            reset_press_start = 0;
+            reset_triggered = false;
+        }
+
+        sleep_ms(50);
     }
 }
