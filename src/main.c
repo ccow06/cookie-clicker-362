@@ -89,7 +89,7 @@ void init_arrays() {
     // num = calloc(NUM_BUILDINGS, sizeof(*num));
     // baseCPS = calloc(NUM_BUILDINGS, sizeof(*baseCPS));
     // xtraCPS = calloc(NUM_BUILDINGS, sizeof(*xtraCPS));
-    cookieQ = (BigNumber){2,6}; // test
+    // cookieQ = (BigNumber){2,6}; // test
 
     for (int i = 0; i < NUM_BUILDINGS; i++)
     {
