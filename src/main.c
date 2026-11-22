@@ -59,6 +59,7 @@ int numUpg[NUM_BUILDINGS]; // **
 // double crossUpg[NUM_BUILDINGS]; // probably just grandmas
 int numClickUpg = 0; // **
 double clickUpg[NUM_CLICK_UPG] = {1.00, 1.01, 1.02, 1.05, 1.10, 1.15}; // click upgrades, for interfacing with numClickUpg
+char expText[5] = {0x8, 0x8, 'M', 'B', 'T'};
 
 
 char building_names[NUM_BUILDINGS][16] = {
@@ -84,7 +85,7 @@ void init_arrays() {
     // num = calloc(NUM_BUILDINGS, sizeof(*num));
     // baseCPS = calloc(NUM_BUILDINGS, sizeof(*baseCPS));
     // xtraCPS = calloc(NUM_BUILDINGS, sizeof(*xtraCPS));
-    // cookieQ = (BigNumber){2,6}; // test
+    cookieQ = (BigNumber){2,6}; // test
 
     for (int i = 0; i < NUM_BUILDINGS; i++)
     {
@@ -119,6 +120,7 @@ void purchase_upgrade() {
         numUpg[indY]++;
         subBN(cookies, scaling, &cookies);
     }
+    updateCPS();
 }
 
 void purchase_building() {
@@ -134,6 +136,7 @@ void purchase_building() {
         num[indY] += 1;
         subBN(cookies, scaling, &cookies);
     }
+    updateCPS();    
 }
 
 void isr_joystick_check() {
@@ -157,13 +160,16 @@ void isr_joystick_check() {
     uint16_t adcS_results = adc_hw->result & 0xffff;
 
     // X movement
+    /// when X is selected and is at far left or right (being triggered)
     if (selX)
     {
         if (adcX_results < (4096 - (JOYSTICK_SENS + JOYSTICK_BUFF)) && adcX_results > (JOYSTICK_SENS + JOYSTICK_BUFF))
         {
             selX = 0;
+            print_display();
         }
     }
+    // when X is not selected
     else 
     {
         if (adcX_results < JOYSTICK_SENS)
@@ -189,6 +195,7 @@ void isr_joystick_check() {
         if (adcY_results < (4096 - (JOYSTICK_SENS + JOYSTICK_BUFF)) && adcY_results > (JOYSTICK_SENS + JOYSTICK_BUFF))
         {
             selY = 0;
+            print_display();
         }
     }
     else 
@@ -220,6 +227,7 @@ void isr_joystick_check() {
                 purchase_building();
             if (indX == 1)
                 purchase_upgrade();
+            print_display();
         }
     }
     else
@@ -351,11 +359,15 @@ void init_buttonirq() {
     nvic_hw->iser[0] = (1 << 21);
 }
 
-// mostly for consolidated testing, generally nothing back comes of simply printing to the console it's fine
+// mostly for consolidated testing, generally nothing bad comes of simply printing to the console it's fine
 void print_display() {
-    printf("%.2f E %d\n", cookies.mantissa, cookies.exponent);
+    
+    if (cookies.exponent < 6)
+        printf("%d %c Cookies\n", (int)cookies.mantissa, expText[cookies.exponent/3]);
+    else
+        printf("%.2f %c Cookies\n", cookies.mantissa, expText[cookies.exponent/3]);
     printf("CPS: %.1f\n", totalCPS.mantissa * UPDATE_HZ);
-    printf("Option (x,y): %d, %d\n", indX, indY);
+    // printf("Option (x,y): %d, %d\n", indX, indY);
     BigNumber scaling;
 
     if (indX == 0)
@@ -364,12 +376,15 @@ void print_display() {
         powToBN(1.15, num[indY], &scaling);
         // scaling is set to the scaling value (1.15 ^ n) times base cost
         multBN(scaling, baseCost[indY], &scaling);
-        printf("Cost: %.2f E %d\n", scaling.mantissa, scaling.exponent);
+        if (scaling.exponent < 6)
+            printf("Cost: %d %c Cookies\n", (int)scaling.mantissa, expText[scaling.exponent/3]);
+        else
+            printf("Cost: %.2f %c Cookies\n", scaling.mantissa, expText[scaling.exponent/3]);
     }
     else if (indX == 1)
     {
         multBN(upgCost[indY], (BigNumber){1,numUpg[indY]*2}, &scaling);
-        printf("Cost: %.2f E %d\n", scaling.mantissa, scaling.exponent);
+        printf("Cost: %.2f %c Cookies\n", scaling.mantissa, expText[scaling.exponent/3]);
         printf("Upgrade ");
     }
     printf("Selection: %s\n", building_names[indY]);
@@ -405,7 +420,6 @@ int main () {
     for (;;)
     {
         // cookies = (BigNumber){20,8};
-        updateCPS();
         print_display();
         // printf("%d\n", sizeof(BigNumber));
         // cookies++;
