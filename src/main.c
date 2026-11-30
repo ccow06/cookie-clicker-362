@@ -110,7 +110,7 @@ void init_arrays() {
     // num = calloc(NUM_BUILDINGS, sizeof(*num));
     // baseCPS = calloc(NUM_BUILDINGS, sizeof(*baseCPS));
     // xtraCPS = calloc(NUM_BUILDINGS, sizeof(*xtraCPS));
-    // cookieQ = (BigNumber){2,6}; // test
+    cookieQ = (BigNumber){2,6}; // test
 
     for (int i = 0; i < NUM_BUILDINGS; i++)
     {
@@ -393,9 +393,9 @@ void print_display() {
     char string1[17] = "                ";
     char string2[17] = "                ";
     if (cookies.exponent < 6)
-        snprintf(string1, 17, "%d Cookies          ", (int)cookies.mantissa);
+        snprintf(string1, 17, "%-8d Cookies ", (int)cookies.mantissa);
     else
-        snprintf(string1, 17, "%.2f %c Cookies    ", cookies.mantissa, expText[cookies.exponent/3]);
+        snprintf(string1, 17, "%-6.2f %c Cookies ", cookies.mantissa, expText[cookies.exponent/3]);
     printf("CPS: %.1f\n", totalCPS.mantissa * UPDATE_HZ);
     // printf("Option (x,y): %d, %d\n", indX, indY);
     BigNumber scaling;
