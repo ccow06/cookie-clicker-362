@@ -17,13 +17,15 @@
 #include "game_save.h"
 #include "TFT_display.h"
 #include "TFT_font.h"
+#include "chardisp.h"
 
-#define COOKIE_BUTTON_GPIO 14
+#define COOKIE_BUTTON_GPIO 23
 #define BUTTON_INTERRUPT_TYPE GPIO_IRQ_EDGE_FALL
 #define XAXIS_ADC_GPIO 40
 #define YAXIS_ADC_GPIO 41
 #define JOYSTICK_SEL_GPIO 42
 #define RESET_GPIO 21
+#define SAVE_GPIO 26
 
 #define NUM_BUILDINGS 4
 // update_hz: how many times (per second) cookies should run updates
@@ -64,6 +66,11 @@ const int SPI_DISP_SCK = 2;
 const int SPI_DISP_CSn = 17;
 const int SPI_DISP_TX = 3;
 const int SPI_DISP_RX = 16;
+
+const int SPI_CDISP_SCK = 30; // Replace with your SCK pin number for the LCD/OLED display
+const int SPI_CDISP_CSn = 25; // Replace with your CSn pin number for the LCD/OLED display
+const int SPI_CDISP_TX = 27; // Replace with your TX pin number for the LCD/OLED display
+
 
 int selector_line_num = 4;
 
@@ -125,6 +132,26 @@ void init_arrays() {
     for (int i = 0; i < NUM_BUILDINGS; i++)
     {
         upgCost[i] = (BigNumber){1, (2*i)+3};
+    }
+}
+
+void updateCPS() {
+
+    BigNumber temp;
+    BigNumber temp2;
+    totalCPS = (BigNumber){0,0};
+
+    for (int i = 0; i < NUM_BUILDINGS; i++)
+    {
+        if (num[i])
+        {
+            multBN((BigNumber){num[i],0}, baseCPS[i], &temp);
+            powToBN(2, numUpg[i], &temp2);
+            multBN(temp, temp2, &temp);
+            addBN(temp, xtraCPS[i], &temp);
+            divBN(temp, (BigNumber){UPDATE_HZ,0}, &temp);
+            addBN(totalCPS, temp, &totalCPS);
+        }
     }
 }
 
@@ -240,7 +267,7 @@ void isr_joystick_check() {
         if (adcS_results > JOYSTICK_SENS)
         {
             selS = 0;
-            printf("Released!\n");
+            // printf("Released!\n");
             if (indX == 0)
                 purchase_building();
             if (indX == 1)
@@ -253,7 +280,7 @@ void isr_joystick_check() {
         if (adcS_results < JOYSTICK_SENS)
         {
             selS = 1;
-            printf("Pressed...\n");
+            // printf("Pressed...\n");
         }
     }
     // printf("SELX: %d - SELY: %d\n", selX, selY); // for testing
@@ -261,6 +288,12 @@ void isr_joystick_check() {
     // printf("%d\n", adcS_results);
 
     timer0_hw->alarm[1] = timer0_hw->timerawl + (1000000u / ADC_HZ);
+
+    // triangle selector on TFT
+    for (int i = 0; i < NUM_BUILDINGS; i++)
+    {
+        line_set_selector(NUM_BUILDINGS - i, (i == indY));
+    }
 }
 
 void init_adc_program() {
@@ -312,26 +345,6 @@ void isr_cookie_update() {
     timer0_hw->alarm[0] = timer0_hw->timerawl + (1000000 / UPDATE_HZ); // 1M us = 1s, divided by updates per sec
 }
 
-void updateCPS() {
-
-    BigNumber temp;
-    BigNumber temp2;
-    totalCPS = (BigNumber){0,0};
-
-    for (int i = 0; i < NUM_BUILDINGS; i++)
-    {
-        if (num[i])
-        {
-            multBN((BigNumber){num[i],0}, baseCPS[i], &temp);
-            powToBN(2, numUpg[indY], &temp2);
-            multBN(temp, temp2, &temp);
-            addBN(temp, xtraCPS[i], &temp);
-            divBN(temp, (BigNumber){UPDATE_HZ,0}, &temp);
-            addBN(totalCPS, temp, &totalCPS);
-        }
-    }
-}
-
 void init_timer_irq() {
     timer0_hw->inte |= 1u;
     irq_set_exclusive_handler(TIMER0_IRQ_0, isr_cookie_update);
@@ -377,10 +390,12 @@ void init_buttonirq() {
 // mostly for consolidated testing, generally nothing bad comes of simply printing to the console it's fine
 void print_display() {
     
+    char string1[17] = "                ";
+    char string2[17] = "                ";
     if (cookies.exponent < 6)
-        printf("%d %c Cookies\n", (int)cookies.mantissa, expText[cookies.exponent/3]);
+        snprintf(string1, 17, "%d Cookies          ", (int)cookies.mantissa);
     else
-        printf("%.2f %c Cookies\n", cookies.mantissa, expText[cookies.exponent/3]);
+        snprintf(string1, 17, "%.2f %c Cookies    ", cookies.mantissa, expText[cookies.exponent/3]);
     printf("CPS: %.1f\n", totalCPS.mantissa * UPDATE_HZ);
     // printf("Option (x,y): %d, %d\n", indX, indY);
     BigNumber scaling;
@@ -392,20 +407,30 @@ void print_display() {
         // scaling is set to the scaling value (1.15 ^ n) times base cost
         multBN(scaling, baseCost[indY], &scaling);
         if (scaling.exponent < 6)
-            printf("Cost: %d %c Cookies\n", (int)scaling.mantissa, expText[scaling.exponent/3]);
+            snprintf(string2, 17,"Cost: %d Cookies",(int)scaling.mantissa);
+            // printf("Cost: %d %c Cookies\n", (int)scaling.mantissa, expText[scaling.exponent/3]);
         else
-            printf("Cost: %.2f %c Cookies\n", scaling.mantissa, expText[scaling.exponent/3]);
+            snprintf(string2, 17, "Cost: %.2f %c Cookies", scaling.mantissa, expText[scaling.exponent/3]);
     }
     else if (indX == 1)
     {
         multBN(upgCost[indY], (BigNumber){1,numUpg[indY]*2}, &scaling);
-        printf("Cost: %.2f %c Cookies\n", scaling.mantissa, expText[scaling.exponent/3]);
-        printf("Upgrade ");
+        if (scaling.exponent < 6)
+            snprintf(string2, 17,"Cost: %d Cookies",(int)scaling.mantissa);
+            // printf("Cost: %d %c Cookies\n", (int)scaling.mantissa, expText[scaling.exponent/3]);
+        else
+            snprintf(string2, 17,"Cost: %.2f %c Cookies\n", scaling.mantissa, expText[scaling.exponent/3]);
+        //printf("Cost: %.2f %c Cookies\n", scaling.mantissa, expText[scaling.exponent/3]);
+        // printf("Upgrade ");
     }
-    printf("Selection: %s\n", building_names[indY]);
+    // printf("Selection: %s\n", building_names[indY]);
     
     printf("Num: %d %d %d %d\n", num[0], num[1], num[2], num[3]);
 
+    string1[16] = '\0';
+    string2[16] = '\0';
+    cd_display1(string1);
+    cd_display2(string2);
     // display_write_line("Clicker", 1);
     // display_write_line("Clicker", 1);
     // display_write_line("Clicker", 1);
@@ -430,6 +455,11 @@ void init_reset_button() {
     gpio_set_dir(RESET_GPIO, GPIO_IN);
 }
 
+void init_save_button() {
+    gpio_init(SAVE_GPIO);
+    gpio_set_dir(SAVE_GPIO, GPIO_IN);
+}
+
 int main () {
     // gotta
     stdio_init_all();
@@ -442,9 +472,12 @@ int main () {
     init_arrays();
         // init SPI
     display_init();
+    init_chardisp_pins();
+    cd_init();
         // init I2C
     eeprom_init();
     init_reset_button();
+    init_save_button();
     GameState loaded_state = {0};
 
     if (load_game(&loaded_state) == 0) {
@@ -488,7 +521,7 @@ int main () {
             // separate func for click?
         // update display
     for (;;) {
-        if (time_us_64() - last_display_time >= 2000000ULL) {
+        if (time_us_64() - last_display_time >= 100000ULL) {
             updateCPS();
             print_display();
             last_display_time = time_us_64();
@@ -533,10 +566,23 @@ int main () {
             reset_press_start = 0;
             reset_triggered = false;
         }
-        for (int i = 0; i < NUM_BUILDINGS; i++)
+
+        if (gpio_get(SAVE_GPIO))
         {
-            line_set_selector(NUM_BUILDINGS - i, (i == indY));
+            if (time_us_64() - last_save_time >= 1000000ULL)
+            {
+                GameState current_state;
+                capture_game_state(&current_state);
+                if (save_game(&current_state) == 0) {
+                    printf("Game saved successfully!\n");
+                }
+                else {
+                    printf("ERROR: Game save failed!\n");
+                }
+                last_save_time = time_us_64();
+            }
         }
+        
 
         sleep_ms(50);
     }
