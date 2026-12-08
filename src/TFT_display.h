@@ -3,7 +3,7 @@
 
 #include <stdbool.h>
 
-enum { DISPLAY_WIDTH = 320, DISPLAY_HEIGHT = 240, DISPLAY_LINE_COUNT = 4 };
+enum { DISPLAY_WIDTH = 320, DISPLAY_HEIGHT = 240, DISPLAY_LINE_COUNT = 5 };
 
 // Implementations live in display.c.
 // Initialize 180-degree-rotated landscape RGB565 output with a black screen and backlight off.

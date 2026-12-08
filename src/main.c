@@ -18,6 +18,7 @@
 #include "TFT_display.h"
 #include "TFT_font.h"
 #include "chardisp.h"
+#include "PWM_soundeffects.h"
 
 #define COOKIE_BUTTON_GPIO 23
 #define BUTTON_INTERRUPT_TYPE GPIO_IRQ_EDGE_FALL
@@ -26,6 +27,7 @@
 #define JOYSTICK_SEL_GPIO 42
 #define RESET_GPIO 21
 #define SAVE_GPIO 26
+#define AUDIO_GPIO 36
 
 #define NUM_BUILDINGS 4
 // update_hz: how many times (per second) cookies should run updates
@@ -86,6 +88,10 @@ int numClickUpg = 0; // **
 double clickUpg[NUM_CLICK_UPG] = {1.00, 1.01, 1.02, 1.05, 1.10, 1.15}; // click upgrades, for interfacing with numClickUpg
 char expText[5] = {0x8, 0x8, 'M', 'B', 'T'};
 
+uint64_t last_save_time;
+uint64_t reset_press_start;
+bool reset_triggered;
+uint64_t last_display_time;
 
 char building_names[NUM_BUILDINGS][16] = {
     "Clicker",
@@ -110,7 +116,7 @@ void init_arrays() {
     // num = calloc(NUM_BUILDINGS, sizeof(*num));
     // baseCPS = calloc(NUM_BUILDINGS, sizeof(*baseCPS));
     // xtraCPS = calloc(NUM_BUILDINGS, sizeof(*xtraCPS));
-    cookieQ = (BigNumber){2,6}; // test
+    // cookieQ = (BigNumber){2,9}; // test
 
     for (int i = 0; i < NUM_BUILDINGS; i++)
     {
@@ -133,6 +139,13 @@ void init_arrays() {
     {
         upgCost[i] = (BigNumber){1, (2*i)+3};
     }
+
+}
+
+void update_TFT_row(int bdgSel) {
+    char string[12] = "           ";
+    snprintf(string, 12, "%-7s%4d", building_names[bdgSel], num[bdgSel]);
+    display_write_line(string, 5 - bdgSel);
 }
 
 void updateCPS() {
@@ -164,7 +177,10 @@ void purchase_upgrade() {
     {
         numUpg[indY]++;
         subBN(cookies, scaling, &cookies);
+        sound_play(SFX_PURCHASE);
     }
+    else
+        sound_play(SFX_DENIED);
     updateCPS();
 }
 
@@ -180,7 +196,11 @@ void purchase_building() {
     {
         num[indY] += 1;
         subBN(cookies, scaling, &cookies);
+        sound_play(SFX_PURCHASE);
+        update_TFT_row(indY);
     }
+    else
+        sound_play(SFX_DENIED);
     updateCPS();    
 }
 
@@ -255,7 +275,7 @@ void isr_joystick_check() {
         }
         // else, keep at 0
 
-        // TODO: do something WITH the selection
+        // do something WITH the selection
         indY += selY;
         if (indY < 0)
             indY = 0;
@@ -289,11 +309,7 @@ void isr_joystick_check() {
 
     timer0_hw->alarm[1] = timer0_hw->timerawl + (1000000u / ADC_HZ);
 
-    // triangle selector on TFT
-    for (int i = 0; i < NUM_BUILDINGS; i++)
-    {
-        line_set_selector(NUM_BUILDINGS - i, (i == indY));
-    }
+    // building/upgrade
 }
 
 void init_adc_program() {
@@ -363,6 +379,7 @@ void isr_button_click() {
     BigNumber temp;
     BigNumber temp2;
 
+    sound_play(SFX_CLICK);
     powToBN(2.0,numUpg[IDX_CLICKER],&temp2);
     multBN((BigNumber){clickUpg[numClickUpg], 0}, totalCPS, &temp);
     addBN(temp, temp2, &temp);
@@ -400,32 +417,42 @@ void print_display() {
     // printf("Option (x,y): %d, %d\n", indX, indY);
     BigNumber scaling;
 
-    if (indX == 0)
+    if (time_us_64() - last_save_time >= 1000000ull)
     {
-        // scaling is set to multiplicative value of 1.15 ^ nUpgrades
-        powToBN(1.15, num[indY], &scaling);
-        // scaling is set to the scaling value (1.15 ^ n) times base cost
-        multBN(scaling, baseCost[indY], &scaling);
-        if (scaling.exponent < 6)
-            snprintf(string2, 17,"Cost: %d Cookies",(int)scaling.mantissa);
-            // printf("Cost: %d %c Cookies\n", (int)scaling.mantissa, expText[scaling.exponent/3]);
-        else
-            snprintf(string2, 17, "Cost: %.2f %c Cookies", scaling.mantissa, expText[scaling.exponent/3]);
+        if (indX == 0)
+        {
+            // scaling is set to multiplicative value of 1.15 ^ nUpgrades
+            powToBN(1.15, num[indY], &scaling);
+            // scaling is set to the scaling value (1.15 ^ n) times base cost
+            multBN(scaling, baseCost[indY], &scaling);
+            if (scaling.exponent < 6)
+                snprintf(string2, 17,"Cost: %d Cookies",(int)scaling.mantissa);
+                // printf("Cost: %d %c Cookies\n", (int)scaling.mantissa, expText[scaling.exponent/3]);
+            else
+                snprintf(string2, 17, "Cost: %.2f %c Cookies", scaling.mantissa, expText[scaling.exponent/3]);
+        }
+        else if (indX == 1)
+        {
+            multBN(upgCost[indY], (BigNumber){1,numUpg[indY]*2}, &scaling);
+            if (scaling.exponent < 6)
+                snprintf(string2, 17,"UCst: %d Cookies",(int)scaling.mantissa);
+                // printf("Cost: %d %c Cookies\n", (int)scaling.mantissa, expText[scaling.exponent/3]);
+            else
+                snprintf(string2, 17,"UCst: %.2f %c Cookies\n", scaling.mantissa, expText[scaling.exponent/3]);
+            //printf("Cost: %.2f %c Cookies\n", scaling.mantissa, expText[scaling.exponent/3]);
+            // printf("Upgrade ");
+        }
     }
-    else if (indX == 1)
+    else
     {
-        multBN(upgCost[indY], (BigNumber){1,numUpg[indY]*2}, &scaling);
-        if (scaling.exponent < 6)
-            snprintf(string2, 17,"Cost: %d Cookies",(int)scaling.mantissa);
-            // printf("Cost: %d %c Cookies\n", (int)scaling.mantissa, expText[scaling.exponent/3]);
+        if (reset_triggered)
+            snprintf(string2, 17, "  GAME   RESET  ");
         else
-            snprintf(string2, 17,"Cost: %.2f %c Cookies\n", scaling.mantissa, expText[scaling.exponent/3]);
-        //printf("Cost: %.2f %c Cookies\n", scaling.mantissa, expText[scaling.exponent/3]);
-        // printf("Upgrade ");
+            snprintf(string2, 17, "  GAME   SAVED  ");
     }
     // printf("Selection: %s\n", building_names[indY]);
     
-    printf("Num: %d %d %d %d\n", num[0], num[1], num[2], num[3]);
+    // printf("Num: %d %d %d %d\n", num[0], num[1], num[2], num[3]);
 
     string1[16] = '\0';
     string2[16] = '\0';
@@ -434,6 +461,17 @@ void print_display() {
     // display_write_line("Clicker", 1);
     // display_write_line("Clicker", 1);
     // display_write_line("Clicker", 1);
+
+
+    // --- TFT ---
+
+    // triangle selector on TFT
+    selector_line_num = NUM_BUILDINGS + 1 - indY;
+    for (int i = 0; i < NUM_BUILDINGS; i++)
+    {
+        line_set_selector(NUM_BUILDINGS + 1 - i, (i == indY));
+    }
+
 }
 
 void capture_game_state(GameState* state) {
@@ -501,25 +539,30 @@ int main () {
     init_timer_irq();
     init_buttonirq();
         // init PWM/sound stuff
+    sound_init(AUDIO_GPIO);
         // init ADC
     init_adc_program();
     
-    display_write_line("Clicker", 4);
-    display_write_line("Grandma", 3);
-    display_write_line("Farm", 2);
-    display_write_line("Mine", 1);
+    for (int i = 0; i < 4; i++)
+        update_TFT_row(i);
+
+    // display_write_line("Clicker   0", 5);
+    // display_write_line("Grandma   0", 4);
+    // display_write_line("Farm      0", 3);
+    // display_write_line("Mine      0", 2);
     line_set_selector(selector_line_num, true);
     display_set_backlight(true);
-
-    uint64_t last_save_time = time_us_64();
-    uint64_t reset_press_start = 0;
-    bool reset_triggered = false;
-    uint64_t last_display_time = time_us_64();
 
     // main loop
         // update cookies (maybe put on interrupt?)
             // separate func for click?
         // update display
+    last_save_time = time_us_64();
+    reset_press_start = 0;
+    reset_triggered = false;
+    last_display_time = time_us_64();
+
+
     for (;;) {
         if (time_us_64() - last_display_time >= 100000ULL) {
             updateCPS();
@@ -555,6 +598,10 @@ int main () {
                     numClickUpg = 0;
                     restore_interrupts(irq_state);
                     last_save_time = time_us_64();
+                    display_write_line("Clicker   0", 5);
+                    display_write_line("Grandma   0", 4);
+                    display_write_line("Farm      0", 3);
+                    display_write_line("Mine      0", 2);
                     printf("Game reset successfully!\n");
                 }
                 else {
