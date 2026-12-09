@@ -92,7 +92,7 @@ int numUpg[NUM_BUILDINGS]; // **
 // double crossUpg[NUM_BUILDINGS]; // probably just grandmas
 int numClickUpg = 0; // **
 double clickUpg[NUM_CLICK_UPG] = {1.00, 1.01, 1.02, 1.05, 1.10, 1.15}; // click upgrades, for interfacing with numClickUpg
-char expText[5] = {0x8, 0x8, 'M', 'B', 'T'};
+char expText[9] = {0x8, 0x8, 'M', 'B', 'T', 'q', 'Q', 's', 'S'};
 
 uint64_t last_save_time;
 uint64_t reset_press_start;
@@ -653,10 +653,8 @@ int main () {
                     numClickUpg = 0;
                     restore_interrupts(irq_state);
                     last_save_time = time_us_64();
-                    display_write_line("Clicker   0", 5, TFT_TEXT_SPACING);
-                    display_write_line("Grandma   0", 4, TFT_TEXT_SPACING);
-                    display_write_line("Farm      0", 3, TFT_TEXT_SPACING);
-                    display_write_line("Mine      0", 2, TFT_TEXT_SPACING);
+                    for (int i = (indY/4)*4; i < (indY/4+1)*4; i++)
+                        update_TFT_row(i);
                     printf("Game reset successfully!\n");
                 }
                 else {
