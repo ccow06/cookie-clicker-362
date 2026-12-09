@@ -29,7 +29,7 @@
 #define SAVE_GPIO 26
 #define AUDIO_GPIO 36
 
-#define NUM_BUILDINGS 4
+#define NUM_BUILDINGS 8
 // update_hz: how many times (per second) cookies should run updates
 #define UPDATE_HZ 100
 // ADC_hz: how many times (per second) ADC should run new trials (default: update_hz)
@@ -51,12 +51,18 @@
 #define IDX_GRANDMA 1
 #define IDX_FARM 2
 #define IDX_MINE 3
+#define IDX_FACTORY 4
+#define IDX_BANK 5
+#define IDX_TEMPLE 6
+#define IDX_WIZARD 7
 // cont for each gen ...
 
 #define NUM_CLICK_UPG 6
 
 // for testing
 #define START_Q 0
+
+#define TFT_TEXT_SPACING 20
 
 void print_display();
 
@@ -74,7 +80,7 @@ const int SPI_CDISP_CSn = 25; // Replace with your CSn pin number for the LCD/OL
 const int SPI_CDISP_TX = 27; // Replace with your TX pin number for the LCD/OLED display
 
 
-int selector_line_num = 4;
+int selector_line_num = 5;
 
 // bro I gotta make them BIG NUMBERS
 BigNumber cookies = {0,1}; // total num of cookies in "bank" idk **
@@ -97,7 +103,11 @@ char building_names[NUM_BUILDINGS][16] = {
     "Clicker",
     "Grandma",
     "Farm",
-    "Mine"
+    "Mine",
+    "Factory",
+    "Bank",
+    "Temple",
+    "Wizard"
 };
 
 BigNumber* bonusCPS = NULL; // extra CPS for cross-upgrades? (may not use?)
@@ -128,12 +138,20 @@ void init_arrays() {
     baseCPS[IDX_CLICKER] = (BigNumber){0.1,0};
     baseCPS[IDX_GRANDMA] = (BigNumber){1,0};
     baseCPS[IDX_FARM] = (BigNumber){8,0};
-    baseCPS[IDX_MINE] = (BigNumber){17,0};
+    baseCPS[IDX_MINE] = (BigNumber){47,0};
+    baseCPS[IDX_FACTORY] = (BigNumber){260,0};
+    baseCPS[IDX_BANK] = (BigNumber){1400,0};
+    baseCPS[IDX_TEMPLE] = (BigNumber){7800,0};
+    baseCPS[IDX_WIZARD] = (BigNumber){44000,0};
 
     baseCost[IDX_CLICKER] = (BigNumber){15,0};
     baseCost[IDX_GRANDMA] = (BigNumber){100,0};
     baseCost[IDX_FARM] = (BigNumber){1100,0};
     baseCost[IDX_MINE] = (BigNumber){12000,0};
+    baseCost[IDX_FACTORY] = (BigNumber){130000,0};
+    baseCost[IDX_BANK] = (BigNumber){1.4,6};
+    baseCost[IDX_TEMPLE] = (BigNumber){20,6};
+    baseCost[IDX_WIZARD] = (BigNumber){330,6};
     
     for (int i = 0; i < NUM_BUILDINGS; i++)
     {
@@ -144,8 +162,11 @@ void init_arrays() {
 
 void update_TFT_row(int bdgSel) {
     char string[12] = "           ";
-    snprintf(string, 12, "%-7s%4d", building_names[bdgSel], num[bdgSel]);
-    display_write_line(string, 5 - bdgSel);
+    if (indX == 0)
+        snprintf(string, 12, "%-7s%4d", building_names[bdgSel], num[bdgSel]);
+    if (indX == 1)
+        snprintf(string, 12, "%-7s%4d", building_names[bdgSel], numUpg[bdgSel]);
+    display_write_line(string, 5 - (bdgSel%4), TFT_TEXT_SPACING);
 }
 
 void updateCPS() {
@@ -224,6 +245,7 @@ void isr_joystick_check() {
     while((adc_hw->cs & 0x100) != 0x100); // wait until the ready bit is enabled
     uint16_t adcS_results = adc_hw->result & 0xffff;
 
+
     // X movement
     /// when X is selected and is at far left or right (being triggered)
     if (selX)
@@ -240,10 +262,12 @@ void isr_joystick_check() {
         if (adcX_results < JOYSTICK_SENS)
         {
             selX = -1;
+            display_write_line("BUILDINGS", 1, 40);
         }
         else if (adcX_results > (4096 - JOYSTICK_SENS))
         {
             selX = 1;
+            display_write_line("UPGRADES", 1, 40);
         }
         // else, keep at 0
 
@@ -253,6 +277,14 @@ void isr_joystick_check() {
             indX = 0;
         else if (indX > INDX_MAX)
             indX = INDX_MAX;
+        
+        if (selX)
+        {
+            for (int i = (indY/4)*4; i < (indY/4+1)*4; i++)
+            {
+                update_TFT_row(i);
+            }
+        }
     }
     // Y movement
     if (selY)
@@ -268,10 +300,12 @@ void isr_joystick_check() {
         if (adcY_results < JOYSTICK_SENS)
         {
             selY = -1;
+            line_set_selector(5 - (indY%4), false);
         }
         else if (adcY_results > (4096 - JOYSTICK_SENS))
         {
             selY = 1;
+            line_set_selector(5 - (indY%4), false);
         }
         // else, keep at 0
 
@@ -281,6 +315,33 @@ void isr_joystick_check() {
             indY = 0;
         else if (indY > INDY_MAX)
             indY = INDY_MAX;
+
+        if (indY == 4 && selY == 1)
+        {
+            for (int i = 4; i < 8; i++)
+            {
+                update_TFT_row(i);
+            }
+        }
+        else if (indY == 3 && selY == -1)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                update_TFT_row(i);
+            }
+        }
+
+        if (selY)
+            line_set_selector(5 - (indY%4), true);
+        selector_line_num = 5 - (indY%4); 
+        // if (selY) // if an update was made this cycle
+        // {
+        //     for (int i = 0; i < NUM_BUILDINGS; i++)
+        //     {
+        //         line_set_selector(selector_line_num, (i == indY));
+        //     }
+        //     printf("line: %d\n", selector_line_num);
+        // }
     }
     if (selS)
     {
@@ -465,13 +526,6 @@ void print_display() {
 
     // --- TFT ---
 
-    // triangle selector on TFT
-    selector_line_num = NUM_BUILDINGS + 1 - indY;
-    for (int i = 0; i < NUM_BUILDINGS; i++)
-    {
-        line_set_selector(NUM_BUILDINGS + 1 - i, (i == indY));
-    }
-
 }
 
 void capture_game_state(GameState* state) {
@@ -550,7 +604,8 @@ int main () {
     // display_write_line("Grandma   0", 4);
     // display_write_line("Farm      0", 3);
     // display_write_line("Mine      0", 2);
-    line_set_selector(selector_line_num, true);
+    display_write_line("BUILDINGS", 1, 40);
+    line_set_selector(5, true);
     display_set_backlight(true);
 
     // main loop
@@ -598,10 +653,10 @@ int main () {
                     numClickUpg = 0;
                     restore_interrupts(irq_state);
                     last_save_time = time_us_64();
-                    display_write_line("Clicker   0", 5);
-                    display_write_line("Grandma   0", 4);
-                    display_write_line("Farm      0", 3);
-                    display_write_line("Mine      0", 2);
+                    display_write_line("Clicker   0", 5, TFT_TEXT_SPACING);
+                    display_write_line("Grandma   0", 4, TFT_TEXT_SPACING);
+                    display_write_line("Farm      0", 3, TFT_TEXT_SPACING);
+                    display_write_line("Mine      0", 2, TFT_TEXT_SPACING);
                     printf("Game reset successfully!\n");
                 }
                 else {

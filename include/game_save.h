@@ -6,8 +6,8 @@
 typedef struct {
     double cookie_mantissa;
     uint32_t cookie_exponent;
-    uint32_t cookie_gens[4];
-    uint32_t upgrades[4];
+    uint32_t cookie_gens[8];
+    uint32_t upgrades[8];
     uint32_t click_upgrade;
 }GameState;
 
